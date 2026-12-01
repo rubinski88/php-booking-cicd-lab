@@ -26,3 +26,52 @@ jobs:
         run: |
           mkdir -p reports
           php vendor/bin/phpunit --log-junit reports/unit.xml tests/BookingNameTest.php
+      - name: Prepare MariaDB
+        run: |
+          if systemctl is-active --quiet mysql; then
+            sudo systemctl stop mysql
+          fi
+          sudo apt-get install -y mariadb-server
+          sudo systemctl start mariadb
+          sudo mariadb < sql/ci-database.sql
+          sudo mariadb booking_ci_test < sql/schema.sql
+      - name: Integration tests
+        env:
+          BOOKING_CI_PASSWORD: booking-ci-only
+        run: php vendor/bin/phpunit --log-junit reports/integration.xml tests/BookingDatabaseTest.php
+      - name: Save PHPUnit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: booking-test-reports
+          path: reports/*.xml
+          if-no-files-found: warn
+          overwrite: true
+
+  package:
+    name: Package booking release
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Get source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Confirm release source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA"
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-mysql composer unzip
+      - name: Build release
+        run: bash ops/build.sh
+      - name: Save release package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: booking-release-${{ github.run_attempt }}
+          path: |
+            dist/release.tar.gz
+            dist/release.sha256
+          if-no-files-found: error
+          retention-days: 7
