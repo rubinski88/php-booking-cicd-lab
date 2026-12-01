@@ -8,7 +8,7 @@ function e(string|int|float|null $value): string
 
 function bookingName(mixed $value): string
 {
-    $name = is_string($value) ? trim($value) : '';
+    $name = is_string($value) ? $value : '';
     if ($name === '' || strlen($name) > 120) {
         throw new InvalidArgumentException('Введите имя длиной от 1 до 120 байт.');
     }
